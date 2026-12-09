@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO.Abstractions;
 using EddnIndex.Common;
 using EddnIndex.Common.Models;
@@ -7,7 +7,6 @@ using EddnIndexUpdate.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 
 var cmdlineargs = new Dictionary<string, string?>();
 var dirnames = new List<string>();
@@ -61,10 +60,18 @@ for (int i = 0; i < args.Length; i++)
     }
 }
 
-var builder = Host.CreateApplicationBuilder(args);
-builder.Configuration.AddJsonFile("appsettings.json", optional: true);
-builder.Configuration.AddJsonFile("hosting.json", optional: true);
-builder.Configuration.AddUserSecrets(System.Reflection.Assembly.GetExecutingAssembly(), optional: true);
+var builderSettings = new HostApplicationBuilderSettings
+{
+    ContentRootPath = AppContext.BaseDirectory
+};
+
+var builder = Host.CreateApplicationBuilder(builderSettings);
+
+if (OperatingSystem.IsLinux())
+{
+    builder.Configuration.AddKeyPerFile("/run/secrets", optional: true, reloadOnChange: true);
+}
+
 builder.Configuration.AddInMemoryCollection(cmdlineargs);
 
 builder.Services.AddHttpClient();
@@ -79,18 +86,16 @@ builder.Services.AddOptions<FileProcessorSettings>()
 
 builder.Services.AddSingleton<FileProcessor>();
 
-builder.Logging.AddConsole();
-builder.Logging.AddDebug();
-
 using var host = builder.Build();
 var svcprov = host.Services;
 
 await host.StartAsync();
 
+var lifetime = svcprov.GetRequiredService<IHostApplicationLifetime>();
+
 try
 {
     var processor = svcprov.GetRequiredService<FileProcessor>();
-    var lifetime = svcprov.GetRequiredService<IHostApplicationLifetime>();
     var canceltoken = lifetime.ApplicationStopping;
 
     if (builder.Configuration.GetValue<bool?>("WaitForDebugger") == true)
@@ -105,8 +110,9 @@ try
 
     await processor.ProcessDirectoriesAsync(dirnames, canceltoken);
 }
-catch (OperationCanceledException)
+catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested)
 {
+    // ignore cancellation
 }
 finally
 {

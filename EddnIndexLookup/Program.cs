@@ -8,13 +8,14 @@ using EddnIndexLookup.Options;
 using EddnIndexLookup.Services;
 using Scalar.AspNetCore;
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder();
 
-// Add services to the container.
+if (OperatingSystem.IsLinux())
+{
+    builder.Configuration.AddKeyPerFile("/run/secrets", optional: true, reloadOnChange: true);
+}
 
-builder.Configuration.AddJsonFile("appsettings.json", optional: true);
-builder.Configuration.AddJsonFile("hosting.json", optional: true);
-builder.Configuration.AddUserSecrets(Assembly.GetExecutingAssembly(), optional: true);
+builder.Configuration.AddCommandLine(args);
 
 builder.Services.AddControllersWithViews(opts =>
                 {
